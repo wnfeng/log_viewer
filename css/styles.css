@@ -357,6 +357,22 @@ body {
     white-space: nowrap;
 }
 
+.col-message .message-main {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.col-message .message-meta {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    color: #8b5e00;
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    letter-spacing: 0.01em;
+}
+
 .log-row.message-wrap .col-message {
     white-space: pre-wrap;
     word-break: break-word;
@@ -365,7 +381,13 @@ body {
 }
 
 .log-row.message-nowrap .col-message {
-    white-space: nowrap;
+    white-space: normal;
+}
+
+.log-row.message-wrap .col-message .message-main {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .log-workspace {

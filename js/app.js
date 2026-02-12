@@ -109,7 +109,7 @@ function initVirtualList() {
     
     AppState.virtualList = new VirtualList(container, {
         itemHeight: getListItemHeight(),
-        variableHeight: AppState.messageWrap,
+        variableHeight: true,
         totalItems: 0,
         renderItem: (index) => {
             const entry = AppState.filteredEntries[index];
@@ -233,7 +233,7 @@ function applyFilters() {
             // Create new virtual list with current data
             AppState.virtualList = new VirtualList(logList, {
                 itemHeight: getListItemHeight(),
-                variableHeight: AppState.messageWrap,
+                variableHeight: true,
                 totalItems: AppState.filteredEntries.length,
                 renderItem: (index) => {
                     const entry = AppState.filteredEntries[index];
@@ -365,9 +365,15 @@ function createLogRow(entry) {
     const fileLine = entry.fileLine ?? '-';
     const id = entry.tag || '-';
     const isMultilineBlock = entry.multilineLineCount > 1;
+    const multilineHint = `[MULTILINE] ${entry.multilineLineCount - 1} lines (${entry.multilineStartLine}-${entry.multilineEndLine})`;
     const messageText = isMultilineBlock
-        ? `[MULTILINE] ${entry.multilineLineCount - 1} lines (${entry.multilineStartLine}-${entry.multilineEndLine}) | ${entry.message || '-'}`
+        ? `${entry.message || '-'}\n${multilineHint}`
         : (entry.message || '-');
+    const escapedMessageMain = escapeHtml(entry.message || '-');
+    const escapedMultilineHint = escapeHtml(multilineHint);
+    const messageHtml = isMultilineBlock
+        ? `<span class="message-main">${escapedMessageMain}</span><span class="message-meta">${escapedMultilineHint}</span>`
+        : escapeHtml(AppState.messageWrap ? messageText : truncateText(messageText, 100));
 
     row.innerHTML = `
         <span class="col-line">${entry.lineNumber}</span>
@@ -377,7 +383,7 @@ function createLogRow(entry) {
         <span class="col-fileline">${fileLine}</span>
         <span class="col-component" title="${escapeHtml(entry.component || '-')}">${escapeHtml(truncateText(entry.component || '-', 30))}</span>
         <span class="col-id" title="${escapeHtml(id)}">${escapeHtml(truncateText(id, 28))}</span>
-        <span class="col-message" title="${escapeHtml(messageText)}">${escapeHtml(AppState.messageWrap ? messageText : truncateText(messageText, 100))}</span>
+        <span class="col-message" title="${escapeHtml(messageText)}">${messageHtml}</span>
     `;
     
     // Click handler
