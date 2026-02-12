@@ -124,16 +124,32 @@
                     <span class="col-id">ID<span class="resizer" data-column="id"></span></span>
                     <span class="col-message">消息<span class="resizer" data-column="message"></span></span>
                 </div>
-                <div id="logList" class="log-list">
-                    <div class="empty-state">请选择日志文件</div>
-                </div>
-                <div id="logDetail" class="log-detail hidden">
-                    <div class="log-detail-meta" id="logDetailMeta"></div>
-                    <div class="log-detail-toolbar">
-                        <input type="text" id="detailSearchInput" class="text-input detail-search-input" placeholder="在当前详情中搜索...">
-                        <button id="copyDetailBtn" class="btn btn-secondary detail-copy-btn">复制详情</button>
+                <div class="log-workspace">
+                    <div class="log-main">
+                        <div id="logList" class="log-list">
+                            <div class="empty-state">请选择日志文件</div>
+                        </div>
                     </div>
-                    <pre class="log-detail-body" id="logDetailBody"></pre>
+                    <aside id="logDetail" class="log-sidebar hidden">
+                        <div class="log-detail-meta" id="logDetailMeta"></div>
+                        <div class="log-detail-toolbar">
+                            <input type="text" id="detailSearchInput" class="text-input detail-search-input" placeholder="在当前详情中搜索...">
+                            <button id="copyDetailBtn" class="btn btn-secondary detail-copy-btn">复制详情</button>
+                        </div>
+                        <section class="detail-section">
+                            <h4>结构化视图</h4>
+                            <div id="detailStructured" class="detail-structured">
+                                <div class="detail-empty">无结构化字段</div>
+                            </div>
+                        </section>
+                        <section class="detail-section">
+                            <h4>原始文本</h4>
+                            <pre class="log-detail-body" id="logDetailBody"></pre>
+                        </section>
+                    </aside>
+                    <div id="detailPlaceholder" class="log-sidebar-placeholder">
+                        选择一条日志后在此查看详情
+                    </div>
                 </div>
             </main>
         </div>

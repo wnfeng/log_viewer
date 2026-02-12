@@ -20,7 +20,8 @@ const AppState = {
     expandedNodes: new Set(),
     messageWrap: false,
     selectedDetailEntry: null,
-    detailSearchTerm: ''
+    detailSearchTerm: '',
+    structuredCollapsed: new Set()
 };
 
 /**
@@ -74,6 +75,22 @@ function initEventListeners() {
     if (copyDetailBtn) {
         copyDetailBtn.addEventListener('click', copyDetailContent);
     }
+
+    const structuredContainer = document.getElementById('detailStructured');
+    if (structuredContainer) {
+        structuredContainer.addEventListener('click', (e) => {
+            const toggle = e.target.closest('.struct-toggle');
+            if (!toggle) return;
+            const key = toggle.dataset.key;
+            if (!key) return;
+            if (AppState.structuredCollapsed.has(key)) {
+                AppState.structuredCollapsed.delete(key);
+            } else {
+                AppState.structuredCollapsed.add(key);
+            }
+            renderDetailBody();
+        });
+    }
     
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
@@ -111,6 +128,7 @@ async function handleFileSelect(event) {
     
     AppState.currentFile = file;
     document.getElementById('fileName').textContent = file.name;
+    clearLogDetail();
     
     // Show progress
     showProgress(true);
@@ -627,11 +645,13 @@ function jumpToLine(lineNumber) {
  */
 function updateLogDetail(entry) {
     const detail = document.getElementById('logDetail');
+    const placeholder = document.getElementById('detailPlaceholder');
     const meta = document.getElementById('logDetailMeta');
     const body = document.getElementById('logDetailBody');
     if (!detail || !meta || !body) return;
 
     AppState.selectedDetailEntry = entry;
+    AppState.structuredCollapsed.clear();
     const source = entry.file ? `${entry.file}:${entry.fileLine ?? '-'}` : '-';
     const component = entry.component || '-';
     const tag = entry.tag || '-';
@@ -652,6 +672,9 @@ function updateLogDetail(entry) {
     `;
 
     renderDetailBody();
+    if (placeholder) {
+        placeholder.classList.add('hidden');
+    }
     detail.classList.remove('hidden');
 }
 
@@ -660,20 +683,20 @@ function updateLogDetail(entry) {
  */
 function renderDetailBody() {
     const body = document.getElementById('logDetailBody');
+    const structured = document.getElementById('detailStructured');
     const entry = AppState.selectedDetailEntry;
-    if (!body || !entry) return;
+    if (!body || !structured || !entry) return;
 
     const content = getDetailContent(entry);
     const keyword = (AppState.detailSearchTerm || '').trim();
+    renderStructuredDetail(structured, content, keyword);
 
     if (!keyword) {
         body.textContent = content;
         return;
     }
 
-    const pattern = new RegExp(escapeRegExp(keyword), 'gi');
-    const highlighted = escapeHtml(content).replace(pattern, (m) => `<mark class="detail-highlight">${m}</mark>`);
-    body.innerHTML = highlighted;
+    body.innerHTML = highlightText(content, keyword);
 }
 
 /**
@@ -690,10 +713,146 @@ function getDetailContent(entry) {
 }
 
 /**
+ * Render structured object table for multiline/class-object content
+ */
+function renderStructuredDetail(container, content, keyword) {
+    const rows = parseStructuredRows(content);
+    if (rows.length === 0) {
+        container.innerHTML = '<div class="detail-empty">无结构化字段</div>';
+        return;
+    }
+
+    const tree = buildStructuredTree(rows);
+    const normalizedKeyword = (keyword || '').trim().toLowerCase();
+    const renderTree = normalizedKeyword ? filterStructuredTree(tree, normalizedKeyword) : tree;
+    if (renderTree.length === 0) {
+        container.innerHTML = '<div class="detail-empty">结构化字段中无匹配项</div>';
+        return;
+    }
+
+    const treeRows = renderStructuredNodes(renderTree, 0, keyword, normalizedKeyword.length > 0);
+
+    container.innerHTML = `
+        <div class="detail-structured-header">
+            <span>Name</span>
+            <span>Type</span>
+            <span>Size</span>
+            <span>Value</span>
+        </div>
+        <div class="detail-structured-tree">${treeRows}</div>
+    `;
+}
+
+function buildStructuredTree(rows) {
+    const root = [];
+    const stack = [{ indent: -1, children: root }];
+
+    rows.forEach((row, index) => {
+        const node = {
+            ...row,
+            key: `${index}:${row.indent}:${row.name}`,
+            children: []
+        };
+        while (stack.length > 1 && row.indent <= stack[stack.length - 1].indent) {
+            stack.pop();
+        }
+        stack[stack.length - 1].children.push(node);
+        stack.push(node);
+    });
+
+    return root;
+}
+
+function filterStructuredTree(nodes, keyword) {
+    const result = [];
+    for (const node of nodes) {
+        const text = `${node.name} ${node.type} ${node.size} ${node.value}`.toLowerCase();
+        const children = filterStructuredTree(node.children, keyword);
+        if (text.includes(keyword) || children.length > 0) {
+            result.push({ ...node, children });
+        }
+    }
+    return result;
+}
+
+function renderStructuredNodes(nodes, depth, keyword, forceExpand) {
+    return nodes.map((node) => {
+        const hasChildren = node.children.length > 0;
+        const collapsed = !forceExpand && hasChildren && AppState.structuredCollapsed.has(node.key);
+        const childrenHtml = hasChildren && !collapsed
+            ? renderStructuredNodes(node.children, depth + 1, keyword, forceExpand)
+            : '';
+
+        return `
+            <div class="struct-node">
+                <div class="struct-row depth-${Math.min(8, depth)}">
+                    <span class="struct-col struct-name">
+                        ${hasChildren
+                            ? `<button class="struct-toggle" data-key="${escapeHtml(node.key)}">${collapsed ? '▶' : '▼'}</button>`
+                            : '<span class="struct-toggle-placeholder"></span>'}
+                        <span>${highlightText(node.name, keyword)}</span>
+                    </span>
+                    <span class="struct-col">${highlightText(node.type, keyword)}</span>
+                    <span class="struct-col">${highlightText(node.size, keyword)}</span>
+                    <span class="struct-col">${highlightText(node.value, keyword)}</span>
+                </div>
+                ${childrenHtml}
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Parse class-object style table rows from raw multiline text
+ */
+function parseStructuredRows(content) {
+    const rows = [];
+    const lines = (content || '').split('\n');
+    let inTable = false;
+
+    for (const line of lines) {
+        if (!inTable && /\bName\b\s+\bType\b\s+\bSize\b\s+\bValue\b/i.test(line)) {
+            inTable = true;
+            continue;
+        }
+        if (!inTable) continue;
+        if (!line.trim() || /^-+\s*$/.test(line.trim())) continue;
+
+        const leadingSpaces = (line.match(/^(\s*)/) || ['', ''])[1].length;
+        const cols = line.trim().split(/\s{2,}/);
+        if (cols.length < 4) continue;
+
+        const [name, type, size, ...valueParts] = cols;
+        rows.push({
+            indent: Math.floor(leadingSpaces / 2),
+            name: name || '',
+            type: type || '',
+            size: size || '',
+            value: valueParts.join('  ') || ''
+        });
+    }
+
+    return rows;
+}
+
+/**
  * Escape user keyword for regex search
  */
 function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Highlight keyword in plain text and return safe HTML
+ */
+function highlightText(text, keyword) {
+    const source = text ?? '';
+    if (!keyword || !keyword.trim()) {
+        return escapeHtml(source);
+    }
+
+    const pattern = new RegExp(escapeRegExp(keyword.trim()), 'gi');
+    return escapeHtml(source).replace(pattern, (m) => `<mark class="detail-highlight">${m}</mark>`);
 }
 
 /**
@@ -726,19 +885,26 @@ async function copyDetailContent() {
  */
 function clearLogDetail() {
     const detail = document.getElementById('logDetail');
+    const placeholder = document.getElementById('detailPlaceholder');
     const meta = document.getElementById('logDetailMeta');
     const body = document.getElementById('logDetailBody');
-    if (!detail || !meta || !body) return;
+    const structured = document.getElementById('detailStructured');
+    if (!detail || !meta || !body || !structured) return;
 
     meta.textContent = '';
     body.textContent = '';
+    structured.innerHTML = '<div class="detail-empty">无结构化字段</div>';
     AppState.selectedDetailEntry = null;
     AppState.detailSearchTerm = '';
+    AppState.structuredCollapsed.clear();
     const detailSearchInput = document.getElementById('detailSearchInput');
     if (detailSearchInput) {
         detailSearchInput.value = '';
     }
     detail.classList.add('hidden');
+    if (placeholder) {
+        placeholder.classList.remove('hidden');
+    }
 }
 
 /**

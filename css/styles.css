@@ -273,7 +273,7 @@ body {
 }
 
 .log-list {
-    flex: 1;
+    height: 100%;
     overflow-y: auto;
     font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
     font-size: 13px;
@@ -368,13 +368,37 @@ body {
     white-space: nowrap;
 }
 
-.log-detail {
-    border-top: 1px solid #dfe6e9;
+.log-workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+.log-main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.log-sidebar {
+    width: 480px;
+    border-left: 1px solid #dfe6e9;
     background-color: #fafbfc;
     padding: 10px 14px;
-    min-height: 140px;
-    max-height: 220px;
     overflow: auto;
+}
+
+.log-sidebar-placeholder {
+    width: 320px;
+    border-left: 1px solid #dfe6e9;
+    background-color: #f8fafc;
+    color: #6b7280;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 12px;
 }
 
 .log-detail-meta {
@@ -389,6 +413,124 @@ body {
     gap: 8px;
     margin-bottom: 8px;
     align-items: center;
+}
+
+.detail-section {
+    margin-top: 10px;
+}
+
+.detail-section h4 {
+    margin: 0 0 6px 0;
+    font-size: 12px;
+    color: #374151;
+}
+
+.detail-structured {
+    border: 1px solid #e5e7eb;
+    background-color: #ffffff;
+    border-radius: 4px;
+    max-height: 280px;
+    overflow: auto;
+}
+
+.detail-structured-header {
+    display: grid;
+    grid-template-columns: 2fr 1.2fr 0.8fr 1.4fr;
+    font-size: 12px;
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    background-color: #eef2f7;
+    color: #334155;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid #dbe4ef;
+}
+
+.detail-structured-header span {
+    padding: 4px 6px;
+}
+
+.detail-structured-tree {
+    font-size: 12px;
+}
+
+.struct-row {
+    display: grid;
+    grid-template-columns: 2fr 1.2fr 0.8fr 1.4fr;
+    border-bottom: 1px solid #f1f5f9;
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+}
+
+.struct-col {
+    padding: 4px 6px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.struct-name {
+    display: flex;
+    align-items: flex-start;
+}
+
+.struct-toggle {
+    border: none;
+    background: transparent;
+    color: #334155;
+    cursor: pointer;
+    padding: 0 4px 0 0;
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.struct-toggle-placeholder {
+    display: inline-block;
+    width: 14px;
+    flex-shrink: 0;
+}
+
+.struct-row.depth-0 .struct-name { padding-left: 0; }
+.struct-row.depth-1 .struct-name { padding-left: 12px; }
+.struct-row.depth-2 .struct-name { padding-left: 24px; }
+.struct-row.depth-3 .struct-name { padding-left: 36px; }
+.struct-row.depth-4 .struct-name { padding-left: 48px; }
+.struct-row.depth-5 .struct-name { padding-left: 60px; }
+.struct-row.depth-6 .struct-name { padding-left: 72px; }
+.struct-row.depth-7 .struct-name { padding-left: 84px; }
+.struct-row.depth-8 .struct-name { padding-left: 96px; }
+
+.detail-structured-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.detail-structured-table th,
+.detail-structured-table td {
+    border-bottom: 1px solid #f1f5f9;
+    padding: 4px 6px;
+    vertical-align: top;
+    text-align: left;
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.detail-structured-table th {
+    position: sticky;
+    top: 0;
+    background-color: #eef2f7;
+    color: #334155;
+    z-index: 1;
+}
+
+.field-name-cell.indent-1 { padding-left: 16px; }
+.field-name-cell.indent-2 { padding-left: 28px; }
+.field-name-cell.indent-3 { padding-left: 40px; }
+
+.detail-empty {
+    padding: 10px;
+    color: #6b7280;
+    font-size: 12px;
 }
 
 .detail-search-input {
@@ -415,6 +557,26 @@ body {
 .detail-highlight {
     background-color: #fff3a3;
     color: #111827;
+}
+
+@media (max-width: 1280px) {
+    .log-sidebar {
+        width: 380px;
+    }
+}
+
+@media (max-width: 960px) {
+    .log-workspace {
+        flex-direction: column;
+    }
+
+    .log-sidebar,
+    .log-sidebar-placeholder {
+        width: 100%;
+        border-left: none;
+        border-top: 1px solid #dfe6e9;
+        max-height: 40vh;
+    }
 }
 
 /* Log Level Colors */

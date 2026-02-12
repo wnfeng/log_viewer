@@ -352,7 +352,9 @@ class LogParser extends EventEmitter {
             type: null,
             name: null,
             lines: [entry.raw],
-            fields: {}
+            fields: {},
+            hasTableHeader: false,
+            dataRowCount: 0
         };
     }
     
@@ -372,9 +374,8 @@ class LogParser extends EventEmitter {
         
         this.currentBlock.lines.push(line);
         
-        // Check for table end
-        if (Patterns.TABLE_SEPARATOR.test(line) && this.currentBlock.lines.length > 2) {
-            this.endBlock();
+        if (Patterns.TABLE_HEADER.test(line)) {
+            this.currentBlock.hasTableHeader = true;
             return true;
         }
         
@@ -382,6 +383,7 @@ class LogParser extends EventEmitter {
         const rowMatch = line.match(Patterns.TABLE_ROW);
         if (rowMatch) {
             const [, name, type, size, value] = rowMatch;
+            this.currentBlock.dataRowCount++;
             
             // Check if this is a transaction start
             if (!this.currentBlock.type && Patterns.TXN_START.test(name)) {
@@ -395,6 +397,13 @@ class LogParser extends EventEmitter {
                 size: size,
                 value: value.trim()
             };
+        }
+
+        // End table block only after seeing at least one parsed data row.
+        // This avoids closing early on the header separator line.
+        if (Patterns.TABLE_SEPARATOR.test(line) && this.currentBlock.dataRowCount > 0) {
+            this.endBlock();
+            return true;
         }
         
         return true;
