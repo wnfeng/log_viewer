@@ -246,6 +246,22 @@ body {
     overflow: hidden;
 }
 
+.log-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    padding: 8px 12px;
+    border-bottom: 1px solid #e5e7eb;
+    background-color: #f8fafc;
+}
+
+.wrap-toggle-btn {
+    width: auto;
+    margin-bottom: 0;
+    padding: 6px 12px;
+    font-size: 12px;
+}
+
 .log-header {
     display: flex;
     background-color: #34495e;
@@ -270,6 +286,7 @@ body {
     cursor: pointer;
     transition: background-color 0.2s;
     min-height: 40px;
+    overflow: hidden;
 }
 
 .log-row:hover {
@@ -337,6 +354,17 @@ body {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.log-row.message-wrap .col-message {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+
+.log-row.message-nowrap .col-message {
     white-space: nowrap;
 }
 

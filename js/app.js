@@ -17,7 +17,8 @@ const AppState = {
     virtualList: null,
     componentTree: null,
     selectedComponents: new Set(),
-    expandedNodes: new Set()
+    expandedNodes: new Set(),
+    messageWrap: false
 };
 
 /**
@@ -51,6 +52,13 @@ function initEventListeners() {
     document.getElementById('txnModal').addEventListener('click', (e) => {
         if (e.target.id === 'txnModal') closeModal();
     });
+
+    // Message wrap/unwrap toggle
+    const wrapToggleBtn = document.getElementById('toggleMessageWrap');
+    if (wrapToggleBtn) {
+        wrapToggleBtn.addEventListener('click', toggleMessageWrap);
+        updateMessageWrapToggleLabel();
+    }
     
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
@@ -68,7 +76,8 @@ function initVirtualList() {
     container.innerHTML = '';
     
     AppState.virtualList = new VirtualList(container, {
-        itemHeight: 40,
+        itemHeight: getListItemHeight(),
+        variableHeight: AppState.messageWrap,
         totalItems: 0,
         renderItem: (index) => {
             const entry = AppState.filteredEntries[index];
@@ -152,6 +161,7 @@ function applyFilters() {
     if (document.getElementById('filterWarning').checked) levels.push('WARNING');
     if (document.getElementById('filterError').checked) levels.push('ERROR');
     if (document.getElementById('filterFatal').checked) levels.push('FATAL');
+    if (document.getElementById('filterUnknown').checked) levels.push('UNKNOWN');
     
     const timeFrom = document.getElementById('timeFrom').value;
     const timeTo = document.getElementById('timeTo').value;
@@ -166,7 +176,10 @@ function applyFilters() {
     };
     
     // Filter entries
-    AppState.filteredEntries = AppState.parser.getFilteredEntries(AppState.currentFilters);
+    const filtered = AppState.parser.getFilteredEntries(AppState.currentFilters);
+    AppState.filteredEntries = AppState.currentFilters.levels.includes('UNKNOWN')
+        ? mergeUnknownEntries(filtered)
+        : filtered;
     
     // Update virtual list
     const logList = document.getElementById('logList');
@@ -186,7 +199,8 @@ function applyFilters() {
         } else {
             // Create new virtual list with current data
             AppState.virtualList = new VirtualList(logList, {
-                itemHeight: 40,
+                itemHeight: getListItemHeight(),
+                variableHeight: AppState.messageWrap,
                 totalItems: AppState.filteredEntries.length,
                 renderItem: (index) => {
                     const entry = AppState.filteredEntries[index];
@@ -202,6 +216,58 @@ function applyFilters() {
 }
 
 /**
+ * Merge consecutive UNKNOWN/TABLE_SEPARATOR entries into a single block entry
+ */
+function mergeUnknownEntries(entries) {
+    const merged = [];
+    let i = 0;
+
+    while (i < entries.length) {
+        const current = entries[i];
+        const isUnknownLike = current.type === LogType.UNKNOWN || current.type === LogType.TABLE_SEPARATOR;
+
+        if (!isUnknownLike) {
+            merged.push(current);
+            i++;
+            continue;
+        }
+
+        let j = i;
+        const rawLines = [];
+        while (j < entries.length) {
+            const e = entries[j];
+            const unknownLike = e.type === LogType.UNKNOWN || e.type === LogType.TABLE_SEPARATOR;
+            if (!unknownLike) break;
+            rawLines.push(e.raw || e.message || '');
+            j++;
+        }
+
+        const count = j - i;
+        if (count === 1) {
+            merged.push(current);
+        } else {
+            const start = entries[i];
+            const end = entries[j - 1];
+            merged.push({
+                ...start,
+                type: LogType.UNKNOWN,
+                tag: 'UNKNOWN_BLOCK',
+                message: `[UNKNOWN BLOCK] ${count} lines (${start.lineNumber}-${end.lineNumber})`,
+                raw: rawLines.join('\n'),
+                isUnknownBlock: true,
+                unknownStartLine: start.lineNumber,
+                unknownEndLine: end.lineNumber,
+                unknownCount: count
+            });
+        }
+
+        i = j;
+    }
+
+    return merged;
+}
+
+/**
  * Reset filters
  */
 function resetFilters() {
@@ -209,6 +275,7 @@ function resetFilters() {
     document.getElementById('filterWarning').checked = true;
     document.getElementById('filterError').checked = true;
     document.getElementById('filterFatal').checked = true;
+    document.getElementById('filterUnknown').checked = false;
     document.getElementById('timeFrom').value = '';
     document.getElementById('timeTo').value = '';
     document.getElementById('componentSearch').value = '';
@@ -227,6 +294,7 @@ function resetFilters() {
 function createLogRow(entry) {
     const row = document.createElement('div');
     row.className = 'log-row';
+    row.classList.add(AppState.messageWrap ? 'message-wrap' : 'message-nowrap');
     row.dataset.lineNumber = entry.lineNumber;
     
     if (entry.isMultiline) {
@@ -272,7 +340,7 @@ function createLogRow(entry) {
         <span class="col-fileline">${fileLine}</span>
         <span class="col-component" title="${escapeHtml(entry.component || '-')}">${escapeHtml(truncateText(entry.component || '-', 30))}</span>
         <span class="col-id" title="${escapeHtml(id)}">${escapeHtml(truncateText(id, 28))}</span>
-        <span class="col-message" title="${escapeHtml(entry.message)}">${escapeHtml(truncateText(entry.message, 80))}</span>
+        <span class="col-message" title="${escapeHtml(entry.message)}">${escapeHtml(AppState.messageWrap ? (entry.message || '-') : truncateText(entry.message, 80))}</span>
     `;
     
     // Click handler
@@ -284,6 +352,33 @@ function createLogRow(entry) {
     });
     
     return row;
+}
+
+/**
+ * Get list item height based on message wrap mode
+ */
+function getListItemHeight() {
+    return AppState.messageWrap ? 72 : 40;
+}
+
+/**
+ * Toggle message wrapping mode
+ */
+function toggleMessageWrap() {
+    AppState.messageWrap = !AppState.messageWrap;
+    updateMessageWrapToggleLabel();
+
+    if (!AppState.parser) return;
+    applyFilters();
+}
+
+/**
+ * Update message wrap toggle button label
+ */
+function updateMessageWrapToggleLabel() {
+    const btn = document.getElementById('toggleMessageWrap');
+    if (!btn) return;
+    btn.textContent = `消息换行: ${AppState.messageWrap ? '开' : '关'}`;
 }
 
 /**
@@ -475,15 +570,28 @@ function jumpToLine(lineNumber) {
     if (!AppState.virtualList) return;
     
     // Find index in filtered entries
-    const index = AppState.filteredEntries.findIndex(e => e.lineNumber === lineNumber);
+    const index = AppState.filteredEntries.findIndex(e => {
+        if (e.lineNumber === lineNumber) return true;
+        if (e.isUnknownBlock) {
+            return lineNumber >= e.unknownStartLine && lineNumber <= e.unknownEndLine;
+        }
+        return false;
+    });
     if (index !== -1) {
         AppState.virtualList.scrollToIndex(index);
         
         // Highlight the row
         setTimeout(() => {
-            const row = document.querySelector(`.log-row[data-line-number="${lineNumber}"]`);
+            const entry = AppState.filteredEntries.find(e => {
+                if (e.lineNumber === lineNumber) return true;
+                if (e.isUnknownBlock) {
+                    return lineNumber >= e.unknownStartLine && lineNumber <= e.unknownEndLine;
+                }
+                return false;
+            });
+            if (!entry) return;
+            const row = document.querySelector(`.log-row[data-line-number="${entry.lineNumber}"]`);
             if (!row) return;
-            const entry = AppState.filteredEntries.find(e => e.lineNumber === lineNumber);
             selectRow(row, entry || null);
         }, 100);
     }
@@ -502,9 +610,12 @@ function updateLogDetail(entry) {
     const component = entry.component || '-';
     const tag = entry.tag || '-';
     const time = formatTime(entry.timestamp);
+    const lineInfo = entry.isUnknownBlock
+        ? `${entry.unknownStartLine}-${entry.unknownEndLine} (${entry.unknownCount} lines)`
+        : `${entry.lineNumber}`;
 
     meta.innerHTML = `
-        <strong>行号</strong>: ${entry.lineNumber} |
+        <strong>行号</strong>: ${lineInfo} |
         <strong>时间</strong>: ${escapeHtml(time)} |
         <strong>级别</strong>: ${escapeHtml(entry.type)} |
         <strong>组件</strong>: ${escapeHtml(component)} |
@@ -796,6 +907,10 @@ function initColumnResizing() {
         
         // Remove active class
         currentResizer.classList.remove('active');
+
+        if (AppState.messageWrap && AppState.virtualList && typeof AppState.virtualList.invalidateHeights === 'function') {
+            AppState.virtualList.invalidateHeights(getListItemHeight());
+        }
         
         // Reset state
         isResizing = false;
@@ -822,7 +937,7 @@ function updateColumnWidth(columnType, width) {
     rowColumns.forEach(column => {
         column.style.width = width + 'px';
     });
-    
+
     // Save the new width to localStorage
     saveColumnWidths();
 }

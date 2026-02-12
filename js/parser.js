@@ -303,14 +303,15 @@ class LogParser extends EventEmitter {
             });
         }
         
-        // Check for table separator (might be start of transaction)
+        // Table separator line by itself should not start a multiline block.
+        // Multiline blocks are started by structured UVM messages (e.g. "... is:")
+        // and then consume table lines until the closing separator.
         if (Patterns.TABLE_SEPARATOR.test(line)) {
-            // Look ahead to see if this is a table
             return new LogEntry({
                 lineNumber: this.lineNumber,
                 raw: line,
                 type: LogType.TABLE_SEPARATOR,
-                isMultiline: true
+                isMultiline: false
             });
         }
         
@@ -357,6 +358,13 @@ class LogParser extends EventEmitter {
      */
     processBlockLine(line) {
         if (!this.currentBlock) return false;
+
+        // If a new normal log starts before table closing separator, close current
+        // block defensively and let caller parse this line as a regular entry.
+        if (Patterns.UVM_LOG.test(line) || Patterns.UVM_LOG_NO_FILE.test(line) || Patterns.PA_LOG.test(line)) {
+            this.endBlock();
+            return false;
+        }
         
         this.currentBlock.lines.push(line);
         
@@ -500,7 +508,8 @@ class LogParser extends EventEmitter {
                     'INFO': [LogType.UVM_INFO, LogType.PA_INFO, LogType.SIM_INFO, LogType.PA_DEBUG],
                     'WARNING': [LogType.UVM_WARNING, LogType.PA_WARNING, LogType.SIM_WARNING],
                     'ERROR': [LogType.UVM_ERROR, LogType.PA_ERROR, LogType.SIM_ERROR],
-                    'FATAL': [LogType.UVM_FATAL]
+                    'FATAL': [LogType.UVM_FATAL],
+                    'UNKNOWN': [LogType.UNKNOWN, LogType.TABLE_SEPARATOR]
                 };
                 
                 const allowedTypes = filters.levels.flatMap(l => levelMap[l] || []);

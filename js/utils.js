@@ -254,12 +254,16 @@ class VirtualList {
     constructor(container, options = {}) {
         this.container = container;
         this.itemHeight = options.itemHeight || 40;
+        this.variableHeight = options.variableHeight || false;
         this.totalItems = options.totalItems || 0;
         this.renderItem = options.renderItem || (() => document.createElement('div'));
         this.bufferSize = options.bufferSize || 5;
         
         this.visibleItems = [];
         this.scrollTop = 0;
+        this.itemHeights = [];
+        this.prefixHeights = [0];
+        this.isReflowing = false;
         
         this.init();
     }
@@ -276,23 +280,48 @@ class VirtualList {
             this.updateVisibleItems();
         }, 16));
         
+        this.initializeHeights();
         this.updateTotalHeight();
         this.updateVisibleItems();
     }
+
+    initializeHeights() {
+        this.itemHeights = new Array(this.totalItems).fill(this.itemHeight);
+        this.prefixHeights = new Array(this.totalItems + 1);
+        this.prefixHeights[0] = 0;
+        for (let i = 0; i < this.totalItems; i++) {
+            this.prefixHeights[i + 1] = this.prefixHeights[i] + this.itemHeights[i];
+        }
+    }
     
     updateTotalHeight() {
+        if (this.variableHeight) {
+            this.content.style.height = this.getOffsetForIndex(this.totalItems) + 'px';
+            return;
+        }
         this.content.style.height = (this.totalItems * this.itemHeight) + 'px';
     }
     
     updateVisibleItems() {
         this.scrollTop = this.container.scrollTop;
         const containerHeight = this.container.clientHeight;
-        
-        const startIndex = Math.max(0, Math.floor(this.scrollTop / this.itemHeight) - this.bufferSize);
-        const endIndex = Math.min(
-            this.totalItems,
-            Math.ceil((this.scrollTop + containerHeight) / this.itemHeight) + this.bufferSize
-        );
+
+        let startIndex;
+        let endIndex;
+
+        if (this.variableHeight) {
+            startIndex = Math.max(0, this.findIndexByOffset(this.scrollTop) - this.bufferSize);
+            endIndex = Math.min(
+                this.totalItems,
+                this.findIndexByOffset(this.scrollTop + containerHeight) + this.bufferSize + 1
+            );
+        } else {
+            startIndex = Math.max(0, Math.floor(this.scrollTop / this.itemHeight) - this.bufferSize);
+            endIndex = Math.min(
+                this.totalItems,
+                Math.ceil((this.scrollTop + containerHeight) / this.itemHeight) + this.bufferSize
+            );
+        }
         
         this.renderRange(startIndex, endIndex);
     }
@@ -310,28 +339,104 @@ class VirtualList {
         // Add new visible items
         const existingIndices = new Set(this.visibleItems.map(item => item.index));
         
+        let minChangedIndex = -1;
         for (let i = start; i < end; i++) {
             if (!existingIndices.has(i)) {
                 const element = this.renderItem(i);
                 element.style.position = 'absolute';
-                element.style.top = (i * this.itemHeight) + 'px';
-                element.style.height = this.itemHeight + 'px';
+                element.style.top = this.getOffsetForIndex(i) + 'px';
+                if (!this.variableHeight) {
+                    element.style.height = this.itemHeight + 'px';
+                }
                 element.style.left = '0';
                 element.style.right = '0';
                 this.content.appendChild(element);
                 this.visibleItems.push({ index: i, element });
+
+                if (this.variableHeight) {
+                    const measured = element.offsetHeight || this.itemHeight;
+                    if (measured !== this.itemHeights[i]) {
+                        this.itemHeights[i] = measured;
+                        if (minChangedIndex === -1 || i < minChangedIndex) {
+                            minChangedIndex = i;
+                        }
+                    }
+                }
+            } else if (this.variableHeight) {
+                const existing = this.visibleItems.find(item => item.index === i);
+                if (existing) {
+                    existing.element.style.top = this.getOffsetForIndex(i) + 'px';
+                }
+            }
+        }
+
+        if (this.variableHeight && minChangedIndex !== -1) {
+            this.rebuildPrefixHeightsFrom(minChangedIndex);
+            this.updateTotalHeight();
+            if (!this.isReflowing) {
+                this.isReflowing = true;
+                this.updateVisibleItems();
+                this.isReflowing = false;
             }
         }
     }
     
     setTotalItems(count) {
         this.totalItems = count;
+        this.initializeHeights();
         this.updateTotalHeight();
         this.updateVisibleItems();
     }
     
     scrollToIndex(index) {
-        this.container.scrollTop = index * this.itemHeight;
+        this.container.scrollTop = this.getOffsetForIndex(index);
+    }
+
+    getOffsetForIndex(index) {
+        if (!this.variableHeight) {
+            return index * this.itemHeight;
+        }
+        const safeIndex = Math.max(0, Math.min(index, this.totalItems));
+        return this.prefixHeights[safeIndex] || 0;
+    }
+
+    rebuildPrefixHeightsFrom(startIndex = 0) {
+        const safeStart = Math.max(0, Math.min(startIndex, this.totalItems));
+        if (safeStart === 0) {
+            this.prefixHeights[0] = 0;
+        }
+        for (let i = safeStart; i < this.totalItems; i++) {
+            this.prefixHeights[i + 1] = this.prefixHeights[i] + this.itemHeights[i];
+        }
+    }
+
+    findIndexByOffset(offset) {
+        if (!this.variableHeight) {
+            return Math.floor(offset / this.itemHeight);
+        }
+        let left = 0;
+        let right = this.totalItems;
+        const target = Math.max(0, offset);
+
+        while (left < right) {
+            const mid = Math.floor((left + right) / 2);
+            if (this.prefixHeights[mid] <= target) {
+                left = mid + 1;
+            } else {
+                right = mid;
+            }
+        }
+
+        return Math.max(0, left - 1);
+    }
+
+    invalidateHeights(newEstimatedHeight) {
+        if (typeof newEstimatedHeight === 'number' && newEstimatedHeight > 0) {
+            this.itemHeight = newEstimatedHeight;
+        }
+        this.initializeHeights();
+        this.updateTotalHeight();
+        this.updateVisibleItems();
     }
 }
 

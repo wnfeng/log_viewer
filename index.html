@@ -76,6 +76,10 @@
                             <input type="checkbox" id="filterFatal" checked>
                             <span class="level-fatal">FATAL</span>
                         </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="filterUnknown">
+                            <span>UNKNOWN</span>
+                        </label>
                     </div>
                 </div>
 
@@ -107,6 +111,9 @@
 
             <!-- Log List -->
             <main class="log-panel">
+                <div class="log-toolbar">
+                    <button id="toggleMessageWrap" class="btn btn-secondary wrap-toggle-btn">消息换行: 关</button>
+                </div>
                 <div class="log-header">
                     <span class="col-line">行号<span class="resizer" data-column="line"></span></span>
                     <span class="col-time">时间<span class="resizer" data-column="time"></span></span>
