@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UVM Log Viewer</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <h1>UVM Log Viewer</h1>
+            <div class="file-input-container">
+                <input type="file" id="logFileInput" accept=".log,.txt" class="file-input">
+                <label for="logFileInput" class="file-label">选择日志文件</label>
+                <span id="fileName" class="file-name"></span>
+            </div>
+        </header>
+
+        <!-- Progress Bar -->
+        <div id="progressContainer" class="progress-container hidden">
+            <div class="progress-bar">
+                <div id="progressFill" class="progress-fill"></div>
+            </div>
+            <span id="progressText" class="progress-text">0%</span>
+            <span id="progressDetail" class="progress-detail"></span>
+        </div>
+
+        <!-- Stats -->
+        <div id="statsContainer" class="stats-container hidden">
+            <div class="stat-item">
+                <span class="stat-label">总行数:</span>
+                <span id="totalLines" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">UVM_INFO:</span>
+                <span id="infoCount" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">UVM_WARNING:</span>
+                <span id="warningCount" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">UVM_ERROR:</span>
+                <span id="errorCount" class="stat-value">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">事务数:</span>
+                <span id="txnCount" class="stat-value">0</span>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <!-- Filter Panel -->
+            <aside class="filter-panel">
+                <h3>过滤器</h3>
+                
+                <div class="filter-section">
+                    <label class="filter-label">日志级别</label>
+                    <div class="filter-options">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="filterInfo" checked>
+                            <span class="level-info">INFO</span>
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="filterWarning" checked>
+                            <span class="level-warning">WARNING</span>
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="filterError" checked>
+                            <span class="level-error">ERROR</span>
+                        </label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="filterFatal" checked>
+                            <span class="level-fatal">FATAL</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="filter-section">
+                    <label class="filter-label">时间范围 (ns)</label>
+                    <div class="time-range">
+                        <input type="number" id="timeFrom" placeholder="From" class="time-input">
+                        <span>-</span>
+                        <input type="number" id="timeTo" placeholder="To" class="time-input">
+                    </div>
+                </div>
+
+                <div class="filter-section">
+                    <label class="filter-label">组件</label>
+                    <input type="text" id="componentSearch" placeholder="搜索组件..." class="text-input" style="margin-bottom: 10px;">
+                    <div id="componentTree" class="component-tree">
+                        <div class="tree-loading">请选择日志文件</div>
+                    </div>
+                </div>
+
+                <div class="filter-section">
+                    <label class="filter-label">关键词搜索</label>
+                    <input type="text" id="keywordFilter" placeholder="搜索关键词..." class="text-input">
+                </div>
+
+                <button id="applyFilter" class="btn btn-primary">应用过滤</button>
+                <button id="resetFilter" class="btn btn-secondary">重置</button>
+            </aside>
+
+            <!-- Log List -->
+            <main class="log-panel">
+                <div class="log-header">
+                    <span class="col-line">行号<span class="resizer" data-column="line"></span></span>
+                    <span class="col-time">时间<span class="resizer" data-column="time"></span></span>
+                    <span class="col-level">级别<span class="resizer" data-column="level"></span></span>
+                    <span class="col-component">组件<span class="resizer" data-column="component"></span></span>
+                    <span class="col-message">消息<span class="resizer" data-column="message"></span></span>
+                </div>
+                <div id="logList" class="log-list">
+                    <div class="empty-state">请选择日志文件</div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Transaction Detail Modal -->
+    <div id="txnModal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="txnTitle">Transaction Detail</h2>
+                <button id="closeModal" class="close-btn">&times;</button>
+            </div>
+            <div id="txnBody" class="modal-body">
+                <!-- Transaction details will be inserted here -->
+            </div>
+        </div>
+    </div>
+
+    <script src="js/utils.js"></script>
+    <script src="js/parser.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

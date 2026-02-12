@@ -1,0 +1,804 @@
+/**
+ * UVM Log Viewer - Main Application
+ */
+
+// Global state
+const AppState = {
+    parser: null,
+    currentFile: null,
+    filteredEntries: [],
+    currentFilters: {
+        levels: ['INFO', 'WARNING', 'ERROR', 'FATAL'],
+        timeFrom: null,
+        timeTo: null,
+        components: [],
+        keyword: ''
+    },
+    virtualList: null,
+    componentTree: null,
+    selectedComponents: new Set(),
+    expandedNodes: new Set()
+};
+
+/**
+ * Initialize application
+ */
+document.addEventListener('DOMContentLoaded', () => {
+    initEventListeners();
+    initVirtualList();
+    initComponentTree();
+    initColumnResizing();
+});
+
+/**
+ * Initialize event listeners
+ */
+function initEventListeners() {
+    // File input
+    const fileInput = document.getElementById('logFileInput');
+    fileInput.addEventListener('change', handleFileSelect);
+    
+    // Filter buttons
+    document.getElementById('applyFilter').addEventListener('click', applyFilters);
+    document.getElementById('resetFilter').addEventListener('click', resetFilters);
+    
+    // Keyword search
+    const keywordInput = document.getElementById('keywordFilter');
+    keywordInput.addEventListener('input', debounce(applyFilters, 300));
+    
+    // Modal close
+    document.getElementById('closeModal').addEventListener('click', closeModal);
+    document.getElementById('txnModal').addEventListener('click', (e) => {
+        if (e.target.id === 'txnModal') closeModal();
+    });
+    
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeModal();
+    });
+}
+
+/**
+ * Initialize virtual list
+ */
+function initVirtualList() {
+    const container = document.getElementById('logList');
+    
+    // Clear container
+    container.innerHTML = '';
+    
+    AppState.virtualList = new VirtualList(container, {
+        itemHeight: 40,
+        totalItems: 0,
+        renderItem: (index) => {
+            const entry = AppState.filteredEntries[index];
+            if (!entry) return document.createElement('div');
+            return createLogRow(entry);
+        }
+    });
+}
+
+/**
+ * Handle file selection
+ */
+async function handleFileSelect(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    
+    AppState.currentFile = file;
+    document.getElementById('fileName').textContent = file.name;
+    
+    // Show progress
+    showProgress(true);
+    updateProgress(0, '准备解析...');
+    
+    // Create parser
+    AppState.parser = new LogParser();
+    
+    // Set up event listeners
+    AppState.parser.on('progress', (data) => {
+        updateProgress(data.progress, `已解析 ${formatNumber(data.linesParsed)} 行`);
+    });
+    
+    AppState.parser.on('complete', (data) => {
+        onParseComplete(data);
+    });
+    
+    AppState.parser.on('error', (error) => {
+        showError('解析错误: ' + error.message);
+        showProgress(false);
+    });
+    
+    // Start parsing
+    try {
+        await AppState.parser.parseFile(file);
+    } catch (error) {
+        showError('解析失败: ' + error.message);
+        showProgress(false);
+    }
+}
+
+/**
+ * Handle parse completion
+ */
+function onParseComplete(data) {
+    showProgress(false);
+    showStats(true);
+    updateStats(data.stats);
+    
+    // Ensure virtual list is initialized
+    if (!AppState.virtualList) {
+        initVirtualList();
+    }
+    
+    // Render component tree
+    renderComponentTree();
+    
+    // Initial filter
+    applyFilters();
+    
+    showNotification(`解析完成: ${formatNumber(data.entries)} 条日志, ${formatNumber(data.transactions)} 个事务`);
+}
+
+/**
+ * Apply filters
+ */
+function applyFilters() {
+    if (!AppState.parser) return;
+    
+    // Get filter values
+    const levels = [];
+    if (document.getElementById('filterInfo').checked) levels.push('INFO');
+    if (document.getElementById('filterWarning').checked) levels.push('WARNING');
+    if (document.getElementById('filterError').checked) levels.push('ERROR');
+    if (document.getElementById('filterFatal').checked) levels.push('FATAL');
+    
+    const timeFrom = document.getElementById('timeFrom').value;
+    const timeTo = document.getElementById('timeTo').value;
+    const keyword = document.getElementById('keywordFilter').value;
+    
+    AppState.currentFilters = {
+        levels,
+        timeFrom: timeFrom ? parseFloat(timeFrom) : null,
+        timeTo: timeTo ? parseFloat(timeTo) : null,
+        components: Array.from(AppState.selectedComponents),
+        keyword
+    };
+    
+    // Filter entries
+    AppState.filteredEntries = AppState.parser.getFilteredEntries(AppState.currentFilters);
+    
+    // Update virtual list
+    const logList = document.getElementById('logList');
+    if (logList) {
+        // Clear existing items to avoid stale content
+        while (logList.firstChild) {
+            logList.removeChild(logList.firstChild);
+        }
+        
+        // If no entries, show empty state
+        if (AppState.filteredEntries.length === 0) {
+            const emptyState = document.createElement('div');
+            emptyState.className = 'empty-state';
+            emptyState.textContent = '没有匹配的日志条目';
+            logList.appendChild(emptyState);
+        } else {
+            // Create new virtual list with current data
+            AppState.virtualList = new VirtualList(logList, {
+                itemHeight: 40,
+                totalItems: AppState.filteredEntries.length,
+                renderItem: (index) => {
+                    const entry = AppState.filteredEntries[index];
+                    if (!entry) return document.createElement('div');
+                    return createLogRow(entry);
+                }
+            });
+        }
+    }
+    
+    // Update UI
+    updateFilterStats();
+}
+
+/**
+ * Reset filters
+ */
+function resetFilters() {
+    document.getElementById('filterInfo').checked = true;
+    document.getElementById('filterWarning').checked = true;
+    document.getElementById('filterError').checked = true;
+    document.getElementById('filterFatal').checked = true;
+    document.getElementById('timeFrom').value = '';
+    document.getElementById('timeTo').value = '';
+    document.getElementById('componentSearch').value = '';
+    document.getElementById('keywordFilter').value = '';
+    
+    // Reset component tree
+    resetComponentTree();
+    
+    applyFilters();
+}
+
+/**
+ * Create log row element
+ */
+function createLogRow(entry) {
+    const row = document.createElement('div');
+    row.className = 'log-row';
+    row.dataset.lineNumber = entry.lineNumber;
+    
+    if (entry.isMultiline) {
+        row.classList.add('multiline');
+    }
+    
+    // Determine CSS class for level
+    let levelClass = '';
+    switch (entry.type) {
+        case LogType.UVM_INFO:
+        case LogType.PA_INFO:
+        case LogType.SIM_INFO:
+            levelClass = 'log-info';
+            break;
+        case LogType.UVM_WARNING:
+        case LogType.PA_WARNING:
+        case LogType.SIM_WARNING:
+            levelClass = 'log-warning';
+            break;
+        case LogType.UVM_ERROR:
+        case LogType.PA_ERROR:
+        case LogType.SIM_ERROR:
+            levelClass = 'log-error';
+            break;
+        case LogType.UVM_FATAL:
+            levelClass = 'log-fatal';
+            break;
+        case LogType.PA_DEBUG:
+            levelClass = 'log-pa';
+            break;
+    }
+    
+    row.innerHTML = `
+        <span class="col-line">${entry.lineNumber}</span>
+        <span class="col-time">${formatTime(entry.timestamp)}</span>
+        <span class="col-level ${levelClass}">${entry.type.replace('UVM_', '').replace('PA_', 'PA-')}</span>
+        <span class="col-component" title="${escapeHtml(entry.component || '-')}">${escapeHtml(truncateText(entry.component || '-', 30))}</span>
+        <span class="col-message" title="${escapeHtml(entry.message)}">${escapeHtml(truncateText(entry.message, 80))}</span>
+    `;
+    
+    // Click handler
+    row.addEventListener('click', () => {
+        selectRow(row);
+        if (entry.transactionId) {
+            showTransactionDetail(entry.transactionId);
+        }
+    });
+    
+    return row;
+}
+
+/**
+ * Select a row
+ */
+function selectRow(row) {
+    // Deselect previous
+    document.querySelectorAll('.log-row.selected').forEach(r => r.classList.remove('selected'));
+    
+    // Select new
+    row.classList.add('selected');
+}
+
+/**
+ * Show transaction detail modal
+ */
+function showTransactionDetail(txnId) {
+    const txn = AppState.parser.getTransaction(txnId);
+    if (!txn) return;
+    
+    const modal = document.getElementById('txnModal');
+    const title = document.getElementById('txnTitle');
+    const body = document.getElementById('txnBody');
+    
+    title.textContent = `${txn.name || txn.type} (${txn.id})`;
+    
+    // Build detail HTML
+    let html = `
+        <div class="txn-section">
+            <h3>基本信息</h3>
+            <div class="txn-field">
+                <span class="txn-field-name">类型:</span>
+                <span class="txn-field-value">${txn.type}</span>
+            </div>
+            <div class="txn-field">
+                <span class="txn-field-name">名称:</span>
+                <span class="txn-field-value">${txn.name || '-'}</span>
+            </div>
+            <div class="txn-field">
+                <span class="txn-field-name">行号范围:</span>
+                <span class="txn-field-value">${txn.startLine} - ${txn.endLine}</span>
+            </div>
+        </div>
+    `;
+    
+    // Add fields
+    if (Object.keys(txn.fields).length > 0) {
+        html += `
+            <div class="txn-section">
+                <h3>字段 (${Object.keys(txn.fields).length})</h3>
+        `;
+        
+        for (const [name, field] of Object.entries(txn.fields)) {
+            html += `
+                <div class="txn-field">
+                    <span class="txn-field-name">${name}:</span>
+                    <span class="txn-field-value" title="Type: ${field.type}, Size: ${field.size}">${escapeHtml(truncateText(field.value, 100))}</span>
+                </div>
+            `;
+        }
+        
+        html += '</div>';
+    }
+    
+    // Add raw content section
+    html += `
+        <div class="txn-section">
+            <h3>原始内容</h3>
+            <pre style="background: #f5f5f5; padding: 10px; overflow-x: auto; font-size: 12px;">${escapeHtml(txn.rawLines.slice(0, 50).join('\n'))}${txn.rawLines.length > 50 ? '\n... (' + (txn.rawLines.length - 50) + ' more lines)' : ''}</pre>
+        </div>
+    `;
+    
+    body.innerHTML = html;
+    modal.classList.remove('hidden');
+}
+
+/**
+ * Close modal
+ */
+function closeModal() {
+    document.getElementById('txnModal').classList.add('hidden');
+}
+
+/**
+ * Show/hide progress bar
+ */
+function showProgress(show) {
+    const container = document.getElementById('progressContainer');
+    if (show) {
+        container.classList.remove('hidden');
+    } else {
+        container.classList.add('hidden');
+    }
+}
+
+/**
+ * Update progress bar
+ */
+function updateProgress(percent, detail) {
+    const fill = document.getElementById('progressFill');
+    const text = document.getElementById('progressText');
+    const detailEl = document.getElementById('progressDetail');
+    
+    fill.style.width = percent + '%';
+    text.textContent = Math.round(percent) + '%';
+    detailEl.textContent = detail;
+}
+
+/**
+ * Show/hide stats
+ */
+function showStats(show) {
+    const container = document.getElementById('statsContainer');
+    if (show) {
+        container.classList.remove('hidden');
+    } else {
+        container.classList.add('hidden');
+    }
+}
+
+/**
+ * Update stats display
+ */
+function updateStats(stats) {
+    document.getElementById('totalLines').textContent = formatNumber(stats.totalLines);
+    document.getElementById('infoCount').textContent = formatNumber(stats.infoCount);
+    document.getElementById('warningCount').textContent = formatNumber(stats.warningCount);
+    document.getElementById('errorCount').textContent = formatNumber(stats.errorCount);
+    document.getElementById('txnCount').textContent = formatNumber(stats.txnCount);
+}
+
+/**
+ * Update filter stats
+ */
+function updateFilterStats() {
+    const count = AppState.filteredEntries.length;
+    const total = AppState.parser ? AppState.parser.entries.length : 0;
+    
+    // Could add a filter stats display here
+    console.log(`Filtered: ${count} / ${total}`);
+}
+
+/**
+ * Show error message
+ */
+function showError(message) {
+    alert('错误: ' + message);
+}
+
+/**
+ * Show notification
+ */
+function showNotification(message) {
+    // Simple notification - could be enhanced
+    console.log(message);
+}
+
+/**
+ * Truncate text
+ */
+function truncateText(text, maxLength) {
+    if (!text) return '';
+    if (text.length <= maxLength) return text;
+    return text.substring(0, maxLength) + '...';
+}
+
+/**
+ * Jump to line number
+ */
+function jumpToLine(lineNumber) {
+    if (!AppState.virtualList) return;
+    
+    // Find index in filtered entries
+    const index = AppState.filteredEntries.findIndex(e => e.lineNumber === lineNumber);
+    if (index !== -1) {
+        AppState.virtualList.scrollToIndex(index);
+        
+        // Highlight the row
+        setTimeout(() => {
+            const row = document.querySelector(`.log-row[data-line-number="${lineNumber}"]`);
+            if (row) selectRow(row);
+        }, 100);
+    }
+}
+
+/**
+ * Search in transactions
+ */
+function searchInTransactions(fieldName, value) {
+    if (!AppState.parser) return [];
+    return AppState.parser.searchTransactions(fieldName, value);
+}
+
+/**
+ * Initialize component tree
+ */
+function initComponentTree() {
+    const treeContainer = document.getElementById('componentTree');
+    const searchInput = document.getElementById('componentSearch');
+    
+    // Clear container
+    treeContainer.innerHTML = '<div class="tree-loading">请选择日志文件</div>';
+    
+    // Add search listener
+    searchInput.addEventListener('input', handleComponentSearch);
+}
+
+/**
+ * Render component tree
+ */
+function renderComponentTree() {
+    if (!AppState.parser) {
+        return;
+    }
+    
+    const treeContainer = document.getElementById('componentTree');
+    if (!treeContainer) {
+        return;
+    }
+    
+    try {
+        const tree = AppState.parser.buildComponentTree();
+        
+        if (Object.keys(tree).length === 0) {
+            treeContainer.innerHTML = '<div class="tree-loading">没有找到组件</div>';
+            return;
+        }
+        
+        treeContainer.innerHTML = '';
+        
+        // Render tree
+        function renderNode(node, level = 0, parentElement = null) {
+            for (const [key, value] of Object.entries(node)) {
+                const nodeElement = document.createElement('div');
+                nodeElement.className = `tree-node level-${level}`;
+                
+                if (AppState.expandedNodes.has(value.fullPath)) {
+                    nodeElement.classList.remove('collapsed');
+                } else {
+                    nodeElement.classList.add('collapsed');
+                }
+                
+                const hasChildren = Object.keys(value.children).length > 0;
+                
+                nodeElement.innerHTML = `
+                    <div class="tree-toggle ${hasChildren ? 'has-children' : ''}"></div>
+                    <input type="checkbox" class="tree-checkbox" data-path="${value.fullPath}" ${AppState.selectedComponents.has(value.fullPath) ? 'checked' : ''}>
+                    <div class="tree-label" title="${value.fullPath}">${value.name}</div>
+                `;
+                
+                // Add toggle listener
+                if (hasChildren) {
+                    const toggle = nodeElement.querySelector('.tree-toggle');
+                    toggle.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        toggleNode(value.fullPath, nodeElement);
+                    });
+                }
+                
+                // Add checkbox listener
+                const checkbox = nodeElement.querySelector('.tree-checkbox');
+                checkbox.addEventListener('change', (e) => {
+                    e.stopPropagation();
+                    handleComponentSelect(value.fullPath, checkbox.checked);
+                });
+                
+                // Add children container
+                if (hasChildren) {
+                    const childrenContainer = document.createElement('div');
+                    childrenContainer.className = 'tree-children';
+                    
+                    // Render children
+                    renderNode(value.children, level + 1, childrenContainer);
+                    
+                    nodeElement.appendChild(childrenContainer);
+                }
+                
+                if (parentElement) {
+                    parentElement.appendChild(nodeElement);
+                } else {
+                    treeContainer.appendChild(nodeElement);
+                }
+            }
+        }
+        
+        renderNode(tree);
+    } catch (error) {
+        treeContainer.innerHTML = '<div class="tree-loading">组件树渲染失败</div>';
+    }
+}
+
+/**
+ * Toggle node expansion/collapse
+ */
+function toggleNode(fullPath, nodeElement) {
+    if (AppState.expandedNodes.has(fullPath)) {
+        AppState.expandedNodes.delete(fullPath);
+        nodeElement.classList.add('collapsed');
+    } else {
+        AppState.expandedNodes.add(fullPath);
+        nodeElement.classList.remove('collapsed');
+    }
+}
+
+/**
+ * Handle component selection
+ */
+function handleComponentSelect(fullPath, isSelected) {
+    if (isSelected) {
+        AppState.selectedComponents.add(fullPath);
+        
+        // If node is collapsed, also select all children
+        if (!AppState.expandedNodes.has(fullPath)) {
+            selectChildComponents(fullPath);
+        }
+    } else {
+        AppState.selectedComponents.delete(fullPath);
+        
+        // If node is collapsed, also deselect all children
+        if (!AppState.expandedNodes.has(fullPath)) {
+            deselectChildComponents(fullPath);
+        }
+    }
+    
+    // Update filters
+    updateComponentFilters();
+}
+
+/**
+ * Select all child components
+ */
+function selectChildComponents(parentPath) {
+    if (!AppState.parser) return;
+    
+    const allComponents = AppState.parser.getUniqueComponents();
+    for (const component of allComponents) {
+        if (component.startsWith(parentPath + '.') || component === parentPath) {
+            AppState.selectedComponents.add(component);
+        }
+    }
+}
+
+/**
+ * Deselect all child components
+ */
+function deselectChildComponents(parentPath) {
+    if (!AppState.parser) return;
+    
+    const allComponents = AppState.parser.getUniqueComponents();
+    for (const component of allComponents) {
+        if (component.startsWith(parentPath + '.') || component === parentPath) {
+            AppState.selectedComponents.delete(component);
+        }
+    }
+}
+
+/**
+ * Update component filters
+ */
+function updateComponentFilters() {
+    AppState.currentFilters.components = Array.from(AppState.selectedComponents);
+    applyFilters();
+}
+
+/**
+ * Handle component search
+ */
+function handleComponentSearch() {
+    const searchTerm = document.getElementById('componentSearch').value.toLowerCase();
+    const nodes = document.querySelectorAll('.tree-node');
+    
+    nodes.forEach(node => {
+        const label = node.querySelector('.tree-label');
+        const fullPath = node.querySelector('.tree-checkbox').dataset.path;
+        
+        if (searchTerm === '' || fullPath.toLowerCase().includes(searchTerm)) {
+            node.style.display = 'block';
+        } else {
+            node.style.display = 'none';
+        }
+    });
+}
+
+/**
+ * Reset component tree
+ */
+function resetComponentTree() {
+    AppState.selectedComponents.clear();
+    AppState.expandedNodes.clear();
+    AppState.currentFilters.components = [];
+    
+    // Re-render component tree to show empty selection
+    if (AppState.parser) {
+        renderComponentTree();
+    }
+}
+
+/**
+ * Initialize column resizing functionality
+ */
+function initColumnResizing() {
+    let isResizing = false;
+    let currentResizer = null;
+    let startX = 0;
+    let startWidth = 0;
+    
+    // Load saved column widths
+    loadColumnWidths();
+    
+    // Get all resizers
+    const resizers = document.querySelectorAll('.resizer');
+    
+    // Add event listeners to resizers
+    resizers.forEach(resizer => {
+        resizer.addEventListener('mousedown', (e) => {
+            isResizing = true;
+            currentResizer = resizer;
+            startX = e.pageX;
+            
+            // Get the parent column element
+            const column = resizer.parentElement;
+            startWidth = column.offsetWidth;
+            
+            // Add active class for visual feedback
+            resizer.classList.add('active');
+            
+            // Prevent default behavior
+            e.preventDefault();
+        });
+    });
+    
+    // Add event listeners to document
+    document.addEventListener('mousemove', (e) => {
+        if (!isResizing || !currentResizer) return;
+        
+        // Calculate new width
+        const dx = e.pageX - startX;
+        const newWidth = startWidth + dx;
+        
+        // Get the column type
+        const columnType = currentResizer.dataset.column;
+        
+        // Update the column width
+        updateColumnWidth(columnType, newWidth);
+    });
+    
+    document.addEventListener('mouseup', () => {
+        if (!isResizing || !currentResizer) return;
+        
+        // Remove active class
+        currentResizer.classList.remove('active');
+        
+        // Reset state
+        isResizing = false;
+        currentResizer = null;
+    });
+}
+
+/**
+ * Update column width for both header and rows
+ */
+function updateColumnWidth(columnType, width) {
+    // Minimum width constraint
+    const minWidth = 50;
+    if (width < minWidth) width = minWidth;
+    
+    // Update header column
+    const headerColumn = document.querySelector(`.log-header .col-${columnType}`);
+    if (headerColumn) {
+        headerColumn.style.width = width + 'px';
+    }
+    
+    // Update all log row columns
+    const rowColumns = document.querySelectorAll(`.log-row .col-${columnType}`);
+    rowColumns.forEach(column => {
+        column.style.width = width + 'px';
+    });
+    
+    // Save the new width to localStorage
+    saveColumnWidths();
+}
+
+/**
+ * Save column widths to localStorage
+ */
+function saveColumnWidths() {
+    const widths = {};
+    
+    // Get all column types
+    const columnTypes = ['line', 'time', 'level', 'component', 'message'];
+    
+    // Get current widths
+    columnTypes.forEach(type => {
+        const column = document.querySelector(`.log-header .col-${type}`);
+        if (column) {
+            widths[type] = column.offsetWidth;
+        }
+    });
+    
+    // Save to localStorage
+    localStorage.setItem('logViewerColumnWidths', JSON.stringify(widths));
+}
+
+/**
+ * Load column widths from localStorage
+ */
+function loadColumnWidths() {
+    try {
+        const savedWidths = localStorage.getItem('logViewerColumnWidths');
+        if (savedWidths) {
+            const widths = JSON.parse(savedWidths);
+            
+            // Apply saved widths
+            Object.entries(widths).forEach(([type, width]) => {
+                updateColumnWidth(type, width);
+            });
+        }
+    } catch (error) {
+        console.error('Error loading column widths:', error);
+    }
+}
+
+/**
+ * Export for global access
+ */
+window.AppState = AppState;
+window.jumpToLine = jumpToLine;
+window.searchInTransactions = searchInTransactions;
