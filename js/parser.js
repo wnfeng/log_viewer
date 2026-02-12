@@ -70,6 +70,10 @@ class LogEntry {
         this.tag = data.tag ?? null;
         this.message = data.message ?? '';
         this.isMultiline = data.isMultiline ?? false;
+        this.multilineRaw = data.multilineRaw ?? null;
+        this.multilineLineCount = data.multilineLineCount ?? 0;
+        this.multilineStartLine = data.multilineStartLine ?? null;
+        this.multilineEndLine = data.multilineEndLine ?? null;
         this.blockId = data.blockId ?? null;
         this.transactionId = data.transactionId ?? null;
     }
@@ -403,6 +407,28 @@ class LogParser extends EventEmitter {
         if (!this.currentBlock) return;
         
         this.currentBlock.endLine = this.lineNumber;
+
+        const blockStartLine = this.currentBlock.startLine;
+        const blockEndLine = this.currentBlock.endLine;
+        const blockRaw = this.currentBlock.lines.join('\n');
+        const blockLineCount = this.currentBlock.lines.length;
+
+        // Attach multiline payload to the parent log entry so UI can show
+        // a compact summary row + full block in the detail panel.
+        for (let i = this.entries.length - 1; i >= 0; i--) {
+            const entry = this.entries[i];
+            if (entry.lineNumber === blockStartLine) {
+                entry.isMultiline = true;
+                entry.multilineRaw = blockRaw;
+                entry.multilineLineCount = blockLineCount;
+                entry.multilineStartLine = blockStartLine;
+                entry.multilineEndLine = blockEndLine;
+                break;
+            }
+            if (entry.lineNumber < blockStartLine) {
+                break;
+            }
+        }
         
         // Create transaction if this was a transaction block
         if (this.currentBlock.type === 'TRANSACTION' || 

@@ -384,6 +384,25 @@ body {
     line-height: 1.5;
 }
 
+.log-detail-toolbar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    align-items: center;
+}
+
+.detail-search-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.detail-copy-btn {
+    width: auto;
+    margin-bottom: 0;
+    padding: 6px 12px;
+    font-size: 12px;
+}
+
 .log-detail-body {
     margin: 0;
     font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
@@ -391,6 +410,11 @@ body {
     white-space: pre-wrap;
     word-break: break-word;
     color: #1f2328;
+}
+
+.detail-highlight {
+    background-color: #fff3a3;
+    color: #111827;
 }
 
 /* Log Level Colors */

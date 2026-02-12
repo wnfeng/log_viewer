@@ -18,7 +18,9 @@ const AppState = {
     componentTree: null,
     selectedComponents: new Set(),
     expandedNodes: new Set(),
-    messageWrap: false
+    messageWrap: false,
+    selectedDetailEntry: null,
+    detailSearchTerm: ''
 };
 
 /**
@@ -58,6 +60,19 @@ function initEventListeners() {
     if (wrapToggleBtn) {
         wrapToggleBtn.addEventListener('click', toggleMessageWrap);
         updateMessageWrapToggleLabel();
+    }
+
+    const detailSearchInput = document.getElementById('detailSearchInput');
+    if (detailSearchInput) {
+        detailSearchInput.addEventListener('input', (e) => {
+            AppState.detailSearchTerm = e.target.value || '';
+            renderDetailBody();
+        });
+    }
+
+    const copyDetailBtn = document.getElementById('copyDetailBtn');
+    if (copyDetailBtn) {
+        copyDetailBtn.addEventListener('click', copyDetailContent);
     }
     
     // Keyboard shortcuts
@@ -331,6 +346,10 @@ function createLogRow(entry) {
     const fileName = filePath ? getBaseName(filePath) : '-';
     const fileLine = entry.fileLine ?? '-';
     const id = entry.tag || '-';
+    const isMultilineBlock = entry.multilineLineCount > 1;
+    const messageText = isMultilineBlock
+        ? `[MULTILINE] ${entry.multilineLineCount - 1} lines (${entry.multilineStartLine}-${entry.multilineEndLine}) | ${entry.message || '-'}`
+        : (entry.message || '-');
 
     row.innerHTML = `
         <span class="col-line">${entry.lineNumber}</span>
@@ -340,7 +359,7 @@ function createLogRow(entry) {
         <span class="col-fileline">${fileLine}</span>
         <span class="col-component" title="${escapeHtml(entry.component || '-')}">${escapeHtml(truncateText(entry.component || '-', 30))}</span>
         <span class="col-id" title="${escapeHtml(id)}">${escapeHtml(truncateText(id, 28))}</span>
-        <span class="col-message" title="${escapeHtml(entry.message)}">${escapeHtml(AppState.messageWrap ? (entry.message || '-') : truncateText(entry.message, 80))}</span>
+        <span class="col-message" title="${escapeHtml(messageText)}">${escapeHtml(AppState.messageWrap ? messageText : truncateText(messageText, 100))}</span>
     `;
     
     // Click handler
@@ -575,6 +594,9 @@ function jumpToLine(lineNumber) {
         if (e.isUnknownBlock) {
             return lineNumber >= e.unknownStartLine && lineNumber <= e.unknownEndLine;
         }
+        if (e.multilineLineCount > 1) {
+            return lineNumber >= e.multilineStartLine && lineNumber <= e.multilineEndLine;
+        }
         return false;
     });
     if (index !== -1) {
@@ -586,6 +608,9 @@ function jumpToLine(lineNumber) {
                 if (e.lineNumber === lineNumber) return true;
                 if (e.isUnknownBlock) {
                     return lineNumber >= e.unknownStartLine && lineNumber <= e.unknownEndLine;
+                }
+                if (e.multilineLineCount > 1) {
+                    return lineNumber >= e.multilineStartLine && lineNumber <= e.multilineEndLine;
                 }
                 return false;
             });
@@ -606,13 +631,16 @@ function updateLogDetail(entry) {
     const body = document.getElementById('logDetailBody');
     if (!detail || !meta || !body) return;
 
+    AppState.selectedDetailEntry = entry;
     const source = entry.file ? `${entry.file}:${entry.fileLine ?? '-'}` : '-';
     const component = entry.component || '-';
     const tag = entry.tag || '-';
     const time = formatTime(entry.timestamp);
     const lineInfo = entry.isUnknownBlock
         ? `${entry.unknownStartLine}-${entry.unknownEndLine} (${entry.unknownCount} lines)`
-        : `${entry.lineNumber}`;
+        : (entry.multilineLineCount > 1
+            ? `${entry.multilineStartLine}-${entry.multilineEndLine} (${entry.multilineLineCount} lines)`
+            : `${entry.lineNumber}`);
 
     meta.innerHTML = `
         <strong>行号</strong>: ${lineInfo} |
@@ -623,8 +651,74 @@ function updateLogDetail(entry) {
         <strong>来源</strong>: ${escapeHtml(source)}
     `;
 
-    body.textContent = `message:\n${entry.message || '-'}\n\nraw:\n${entry.raw || '-'}`;
+    renderDetailBody();
     detail.classList.remove('hidden');
+}
+
+/**
+ * Render detail content with optional in-panel search highlighting
+ */
+function renderDetailBody() {
+    const body = document.getElementById('logDetailBody');
+    const entry = AppState.selectedDetailEntry;
+    if (!body || !entry) return;
+
+    const content = getDetailContent(entry);
+    const keyword = (AppState.detailSearchTerm || '').trim();
+
+    if (!keyword) {
+        body.textContent = content;
+        return;
+    }
+
+    const pattern = new RegExp(escapeRegExp(keyword), 'gi');
+    const highlighted = escapeHtml(content).replace(pattern, (m) => `<mark class="detail-highlight">${m}</mark>`);
+    body.innerHTML = highlighted;
+}
+
+/**
+ * Build detail content text by entry type
+ */
+function getDetailContent(entry) {
+    if (entry.isUnknownBlock) {
+        return entry.raw || entry.message || '-';
+    }
+    if (entry.multilineLineCount > 1) {
+        return entry.multilineRaw || entry.raw || entry.message || '-';
+    }
+    return `message:\n${entry.message || '-'}\n\nraw:\n${entry.raw || '-'}`;
+}
+
+/**
+ * Escape user keyword for regex search
+ */
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Copy current detail content to clipboard
+ */
+async function copyDetailContent() {
+    const entry = AppState.selectedDetailEntry;
+    if (!entry) return;
+    const content = getDetailContent(entry);
+
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(content);
+        } else {
+            const textArea = document.createElement('textarea');
+            textArea.value = content;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+        }
+        showNotification('详情已复制到剪贴板');
+    } catch (error) {
+        showError('复制失败: ' + error.message);
+    }
 }
 
 /**
@@ -638,6 +732,12 @@ function clearLogDetail() {
 
     meta.textContent = '';
     body.textContent = '';
+    AppState.selectedDetailEntry = null;
+    AppState.detailSearchTerm = '';
+    const detailSearchInput = document.getElementById('detailSearchInput');
+    if (detailSearchInput) {
+        detailSearchInput.value = '';
+    }
     detail.classList.add('hidden');
 }
 
