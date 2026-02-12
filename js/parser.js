@@ -531,6 +531,157 @@ class LogParser extends EventEmitter {
             txnCount: 0
         };
     }
+
+    /**
+     * Split expression by a logical operator while respecting quotes
+     */
+    splitExpression(expr, operatorChar, operatorWord) {
+        const parts = [];
+        let buffer = '';
+        let quote = null;
+
+        for (let i = 0; i < expr.length; i++) {
+            const ch = expr[i];
+
+            if ((ch === '"' || ch === '\'') && (!quote || quote === ch)) {
+                quote = quote ? null : ch;
+                buffer += ch;
+                continue;
+            }
+
+            if (!quote && ch === operatorChar) {
+                if (buffer.trim()) parts.push(buffer.trim());
+                buffer = '';
+                continue;
+            }
+
+            if (!quote && operatorWord) {
+                const remain = expr.slice(i);
+                const wordMatch = remain.match(new RegExp(`^\\s+${operatorWord}\\s+`, 'i'));
+                if (wordMatch) {
+                    if (buffer.trim()) parts.push(buffer.trim());
+                    buffer = '';
+                    i += wordMatch[0].length - 1;
+                    continue;
+                }
+            }
+
+            buffer += ch;
+        }
+
+        if (buffer.trim()) parts.push(buffer.trim());
+        return parts;
+    }
+
+    /**
+     * Build a matcher from user pattern.
+     * Supports wildcard: * and ?
+     */
+    buildValueMatcher(rawValue) {
+        const value = (rawValue || '').trim().replace(/^["']|["']$/g, '');
+        if (!value) {
+            return () => true;
+        }
+
+        const hasWildcard = value.includes('*') || value.includes('?');
+        if (!hasWildcard) {
+            const needle = value.toLowerCase();
+            return (input) => (input || '').toLowerCase().includes(needle);
+        }
+
+        const escaped = value
+            .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+            .replace(/\*/g, '.*')
+            .replace(/\?/g, '.');
+        const regex = new RegExp(`^${escaped}$`, 'i');
+        return (input) => regex.test(input || '');
+    }
+
+    /**
+     * Parse one condition. Examples:
+     * FILE=*driver.sv
+     * LINE=300
+     * MSG=*trans*
+     * ID=get_trans
+     */
+    parseCondition(token) {
+        const trimmed = (token || '').trim();
+        if (!trimmed) return null;
+
+        const idx = trimmed.indexOf('=');
+        if (idx === -1) {
+            return {
+                field: 'MSG',
+                matcher: this.buildValueMatcher(trimmed)
+            };
+        }
+
+        const field = trimmed.slice(0, idx).trim().toUpperCase();
+        const value = trimmed.slice(idx + 1).trim();
+        if (!value) return null;
+
+        return {
+            field,
+            matcher: this.buildValueMatcher(value)
+        };
+    }
+
+    getFieldText(entry, field) {
+        const filePath = entry.file || '';
+        const fileBase = filePath ? filePath.split(/[\\/]/).pop() || filePath : '';
+        switch (field) {
+            case 'FILE':
+            case 'PATH':
+                return `${filePath} ${fileBase}`.trim();
+            case 'LINE':
+                return entry.fileLine !== null && entry.fileLine !== undefined ? String(entry.fileLine) : '';
+            case 'LNO':
+            case 'LOG_LINE':
+                return String(entry.lineNumber ?? '');
+            case 'MSG':
+            case 'MESSAGE':
+                return entry.message || '';
+            case 'ID':
+            case 'TAG':
+            case 'CODE':
+                return entry.tag || '';
+            case 'COMP':
+            case 'COMPONENT':
+                return entry.component || '';
+            case 'LEVEL': {
+                const t = entry.type || '';
+                if (t.includes('FATAL')) return 'FATAL';
+                if (t.includes('ERROR')) return 'ERROR';
+                if (t.includes('WARNING')) return 'WARNING';
+                if (t.includes('INFO') || t.includes('DEBUG')) return 'INFO';
+                return t;
+            }
+            case 'RAW':
+                return entry.raw || '';
+            default:
+                return entry.message || '';
+        }
+    }
+
+    matchKeywordExpression(entry, expr) {
+        const expression = (expr || '').trim();
+        if (!expression) return true;
+
+        const orGroups = this.splitExpression(expression, '|', 'OR');
+        if (orGroups.length === 0) return true;
+
+        return orGroups.some((group) => {
+            const andTerms = this.splitExpression(group, '&', 'AND');
+            if (andTerms.length === 0) return false;
+
+            return andTerms.every((term) => {
+                const cond = this.parseCondition(term);
+                if (!cond) return true;
+                const text = this.getFieldText(entry, cond.field);
+                return cond.matcher(text);
+            });
+        });
+    }
     
     /**
      * Get entries filtered by criteria
@@ -590,13 +741,10 @@ class LogParser extends EventEmitter {
                 }
             }
             
-            // Filter by keyword
+            // Filter by keyword expression
+            // Supports: FILE=, LINE=, MSG=, ID=, COMP= with & (AND), | (OR)
             if (filters.keyword && filters.keyword.trim()) {
-                const searchText = (entry.raw + ' ' + entry.message).toLowerCase();
-                const keyword = filters.keyword.trim().toLowerCase();
-                // Debug: log what's being searched
-                console.log('Searching for "' + keyword + '" in "' + searchText + '"');
-                if (!searchText.includes(keyword)) {
+                if (!this.matchKeywordExpression(entry, filters.keyword)) {
                     return false;
                 }
             }
