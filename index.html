@@ -111,11 +111,18 @@
                     <span class="col-line">行号<span class="resizer" data-column="line"></span></span>
                     <span class="col-time">时间<span class="resizer" data-column="time"></span></span>
                     <span class="col-level">级别<span class="resizer" data-column="level"></span></span>
+                    <span class="col-file">文件<span class="resizer" data-column="file"></span></span>
+                    <span class="col-fileline">文件行号<span class="resizer" data-column="fileline"></span></span>
                     <span class="col-component">组件<span class="resizer" data-column="component"></span></span>
+                    <span class="col-id">ID<span class="resizer" data-column="id"></span></span>
                     <span class="col-message">消息<span class="resizer" data-column="message"></span></span>
                 </div>
                 <div id="logList" class="log-list">
                     <div class="empty-state">请选择日志文件</div>
+                </div>
+                <div id="logDetail" class="log-detail hidden">
+                    <div class="log-detail-meta" id="logDetailMeta"></div>
+                    <pre class="log-detail-body" id="logDetailBody"></pre>
                 </div>
             </main>
         </div>

@@ -30,6 +30,7 @@ const LogType = {
 const Patterns = {
     // UVM log patterns
     UVM_LOG: /^(UVM_INFO|UVM_WARNING|UVM_ERROR|UVM_FATAL)\s+(.+?)\((\d+)\)\s+@\s+([^:]+):\s+(\S+)\s+\[(.*?)\]\s*(.*)$/,
+    UVM_LOG_NO_FILE: /^(UVM_INFO|UVM_WARNING|UVM_ERROR|UVM_FATAL)\s+@\s+([^:]+):\s+(\S+)\s+\[(.*?)\]\s*(.*)$/,
     
     // Protocol Analyzer patterns
     PA_LOG: /^@(\d+(?:\.\d+)?)(ns|us|ms|s)?\s+\[(PA:\w+::[^\]]+)\]:\s*(.*)$/,
@@ -59,18 +60,18 @@ const Patterns = {
  */
 class LogEntry {
     constructor(data = {}) {
-        this.lineNumber = data.lineNumber || 0;
-        this.raw = data.raw || '';
-        this.type = data.type || LogType.UNKNOWN;
-        this.timestamp = data.timestamp || null;
-        this.file = data.file || null;
-        this.fileLine = data.fileLine || null;
-        this.component = data.component || null;
-        this.tag = data.tag || null;
-        this.message = data.message || '';
-        this.isMultiline = data.isMultiline || false;
-        this.blockId = data.blockId || null;
-        this.transactionId = data.transactionId || null;
+        this.lineNumber = data.lineNumber ?? 0;
+        this.raw = data.raw ?? '';
+        this.type = data.type ?? LogType.UNKNOWN;
+        this.timestamp = data.timestamp ?? null;
+        this.file = data.file ?? null;
+        this.fileLine = data.fileLine ?? null;
+        this.component = data.component ?? null;
+        this.tag = data.tag ?? null;
+        this.message = data.message ?? '';
+        this.isMultiline = data.isMultiline ?? false;
+        this.blockId = data.blockId ?? null;
+        this.transactionId = data.transactionId ?? null;
     }
 }
 
@@ -79,15 +80,15 @@ class LogEntry {
  */
 class Transaction {
     constructor(data = {}) {
-        this.id = data.id || null;
-        this.type = data.type || null;
-        this.name = data.name || null;
-        this.startLine = data.startLine || 0;
-        this.endLine = data.endLine || 0;
-        this.timestamp = data.timestamp || null;
-        this.component = data.component || null;
-        this.fields = data.fields || {};
-        this.rawLines = data.rawLines || [];
+        this.id = data.id ?? null;
+        this.type = data.type ?? null;
+        this.name = data.name ?? null;
+        this.startLine = data.startLine ?? 0;
+        this.endLine = data.endLine ?? 0;
+        this.timestamp = data.timestamp ?? null;
+        this.component = data.component ?? null;
+        this.fields = data.fields ?? {};
+        this.rawLines = data.rawLines ?? [];
     }
     
     addField(name, type, size, value) {
@@ -238,6 +239,22 @@ class LogParser extends EventEmitter {
                 timestamp: parseTime(`@ ${time}`),
                 file: filePath,
                 fileLine: parseInt(fileLine, 10),
+                component: component,
+                tag: tag,
+                message: message.trim(),
+                isMultiline: this.isMultilineStart(message)
+            });
+        }
+
+        // UVM logs can omit file/line based on report server configuration
+        match = line.match(Patterns.UVM_LOG_NO_FILE);
+        if (match) {
+            const [, level, time, component, tag, message] = match;
+            return new LogEntry({
+                lineNumber: this.lineNumber,
+                raw: line,
+                type: level,
+                timestamp: parseTime(`@ ${time}`),
                 component: component,
                 tag: tag,
                 message: message.trim(),

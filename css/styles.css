@@ -301,6 +301,15 @@ body {
     font-weight: 600;
 }
 
+.col-id {
+    width: 150px;
+    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #4a4a4a;
+}
+
 .col-component {
     width: 250px;
     flex-shrink: 0;
@@ -309,11 +318,51 @@ body {
     white-space: nowrap;
 }
 
+.col-file {
+    width: 200px;
+    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #5d6d7e;
+}
+
+.col-fileline {
+    width: 90px;
+    flex-shrink: 0;
+    color: #5d6d7e;
+}
+
 .col-message {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.log-detail {
+    border-top: 1px solid #dfe6e9;
+    background-color: #fafbfc;
+    padding: 10px 14px;
+    min-height: 140px;
+    max-height: 220px;
+    overflow: auto;
+}
+
+.log-detail-meta {
+    font-size: 12px;
+    color: #57606a;
+    margin-bottom: 8px;
+    line-height: 1.5;
+}
+
+.log-detail-body {
+    margin: 0;
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #1f2328;
 }
 
 /* Log Level Colors */

@@ -182,6 +182,7 @@ function applyFilters() {
             emptyState.className = 'empty-state';
             emptyState.textContent = '没有匹配的日志条目';
             logList.appendChild(emptyState);
+            clearLogDetail();
         } else {
             // Create new virtual list with current data
             AppState.virtualList = new VirtualList(logList, {
@@ -216,6 +217,7 @@ function resetFilters() {
     // Reset component tree
     resetComponentTree();
     
+    clearLogDetail();
     applyFilters();
 }
 
@@ -257,17 +259,25 @@ function createLogRow(entry) {
             break;
     }
     
+    const filePath = entry.file || '';
+    const fileName = filePath ? getBaseName(filePath) : '-';
+    const fileLine = entry.fileLine ?? '-';
+    const id = entry.tag || '-';
+
     row.innerHTML = `
         <span class="col-line">${entry.lineNumber}</span>
         <span class="col-time">${formatTime(entry.timestamp)}</span>
         <span class="col-level ${levelClass}">${entry.type.replace('UVM_', '').replace('PA_', 'PA-')}</span>
+        <span class="col-file" title="${escapeHtml(filePath || '-')}">${escapeHtml(fileName)}</span>
+        <span class="col-fileline">${fileLine}</span>
         <span class="col-component" title="${escapeHtml(entry.component || '-')}">${escapeHtml(truncateText(entry.component || '-', 30))}</span>
+        <span class="col-id" title="${escapeHtml(id)}">${escapeHtml(truncateText(id, 28))}</span>
         <span class="col-message" title="${escapeHtml(entry.message)}">${escapeHtml(truncateText(entry.message, 80))}</span>
     `;
     
     // Click handler
     row.addEventListener('click', () => {
-        selectRow(row);
+        selectRow(row, entry);
         if (entry.transactionId) {
             showTransactionDetail(entry.transactionId);
         }
@@ -279,12 +289,16 @@ function createLogRow(entry) {
 /**
  * Select a row
  */
-function selectRow(row) {
+function selectRow(row, entry = null) {
     // Deselect previous
     document.querySelectorAll('.log-row.selected').forEach(r => r.classList.remove('selected'));
     
     // Select new
     row.classList.add('selected');
+
+    if (entry) {
+        updateLogDetail(entry);
+    }
 }
 
 /**
@@ -414,6 +428,10 @@ function updateFilterStats() {
     
     // Could add a filter stats display here
     console.log(`Filtered: ${count} / ${total}`);
+
+    if (count === 0) {
+        clearLogDetail();
+    }
 }
 
 /**
@@ -441,6 +459,16 @@ function truncateText(text, maxLength) {
 }
 
 /**
+ * Get file basename from a path
+ */
+function getBaseName(path) {
+    if (!path) return '-';
+    const normalized = path.replace(/\\/g, '/');
+    const parts = normalized.split('/');
+    return parts[parts.length - 1] || path;
+}
+
+/**
  * Jump to line number
  */
 function jumpToLine(lineNumber) {
@@ -454,9 +482,52 @@ function jumpToLine(lineNumber) {
         // Highlight the row
         setTimeout(() => {
             const row = document.querySelector(`.log-row[data-line-number="${lineNumber}"]`);
-            if (row) selectRow(row);
+            if (!row) return;
+            const entry = AppState.filteredEntries.find(e => e.lineNumber === lineNumber);
+            selectRow(row, entry || null);
         }, 100);
     }
+}
+
+/**
+ * Update log detail panel with full, untruncated content
+ */
+function updateLogDetail(entry) {
+    const detail = document.getElementById('logDetail');
+    const meta = document.getElementById('logDetailMeta');
+    const body = document.getElementById('logDetailBody');
+    if (!detail || !meta || !body) return;
+
+    const source = entry.file ? `${entry.file}:${entry.fileLine ?? '-'}` : '-';
+    const component = entry.component || '-';
+    const tag = entry.tag || '-';
+    const time = formatTime(entry.timestamp);
+
+    meta.innerHTML = `
+        <strong>行号</strong>: ${entry.lineNumber} |
+        <strong>时间</strong>: ${escapeHtml(time)} |
+        <strong>级别</strong>: ${escapeHtml(entry.type)} |
+        <strong>组件</strong>: ${escapeHtml(component)} |
+        <strong>标签</strong>: ${escapeHtml(tag)} |
+        <strong>来源</strong>: ${escapeHtml(source)}
+    `;
+
+    body.textContent = `message:\n${entry.message || '-'}\n\nraw:\n${entry.raw || '-'}`;
+    detail.classList.remove('hidden');
+}
+
+/**
+ * Clear log detail panel
+ */
+function clearLogDetail() {
+    const detail = document.getElementById('logDetail');
+    const meta = document.getElementById('logDetailMeta');
+    const body = document.getElementById('logDetailBody');
+    if (!detail || !meta || !body) return;
+
+    meta.textContent = '';
+    body.textContent = '';
+    detail.classList.add('hidden');
 }
 
 /**
@@ -763,7 +834,7 @@ function saveColumnWidths() {
     const widths = {};
     
     // Get all column types
-    const columnTypes = ['line', 'time', 'level', 'component', 'message'];
+    const columnTypes = ['line', 'time', 'level', 'file', 'fileline', 'component', 'id', 'message'];
     
     // Get current widths
     columnTypes.forEach(type => {
