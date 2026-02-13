@@ -62,3 +62,25 @@ COMP=*masters[0]* & MSG=*timeout*
 ## 8. 开发说明
 - 纯静态前端，无构建步骤。
 - 主要代码：`js/parser.js`（解析/过滤）、`js/app.js`（UI状态与交互）、`js/utils.js`（虚拟列表与工具函数）。
+
+## 9. Transaction CSV 导出脚本
+仓库提供脚本将 log 中解析到的 transaction 导出为透视 CSV：
+
+```bash
+node tools/export_transactions_csv.js \
+  --input uvs_run_axi3_master_wr_rd_reorder_test.log \
+  --output transactions.csv
+```
+
+参数：
+- `--input`：输入日志文件路径（必填）
+- `--output`：输出 CSV 路径（必填）
+- `--sep`：同一时间同一类型下多个 transaction id 的分隔符，默认 `;`
+- `--time-unit`：`ns` 或 `raw`（当前都输出解析到的时间值）
+
+输出规则：
+- 第 1 列固定为 `time`
+- 后续每列为一个 `trans_type`（例如 `READ`、`N/A`）
+- 单元格内容为 `type-ID`（来自对象首行的 `Type` 与 `Value`，例如 `uvvip_axi_master_transaction-@2002`）
+- 多个值按 `;` 拼接
+- 若无法提取 `type` 或 object ID，写入 `N/A`
